@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>47の地図帖 — 都道府県タイル地図クイズ</title>
+<meta name="description" content="47都道府県をタイル地図で探して、当てて、集める。県庁所在地つき、地方制覇コレクションと自己ベストを保存する地理クイズ。">
+<meta name="theme-color" content="#f4efe3">
+<style>
+:root{
+  --paper:#f4efe3; --surface:#fffdf6; --surface2:#ece3cf;
+  --ink:#26313a; --muted:#5d6a72; --outline:#c9bda0;
+  --indigo:#27536e; --indigo-deep:#17394f; --vermillion:#c73e2c;
+  --moss:#5c7a45; --sand:#d9a441; --sea:#d7e6e2;
+  --radius:14px; color-scheme:light;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;line-height:1.65}
+header{max-width:1120px;margin:0 auto;padding:28px 20px 4px}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(30px,5vw,46px);
+  margin:0;letter-spacing:.06em;color:var(--indigo-deep)}
+h1 .num{color:var(--vermillion)}
+.lede{color:var(--muted);max-width:44em;margin:6px 0 0}
+main{max-width:1120px;margin:0 auto;padding:16px 20px 40px;
+  display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:20px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);
+  padding:18px;box-shadow:0 1px 2px rgba(38,49,58,.08),0 10px 28px rgba(38,49,58,.07)}
+.mapwrap{background:
+  repeating-linear-gradient(0deg,transparent 0 47px,rgba(39,83,110,.07) 47px 48px),
+  repeating-linear-gradient(90deg,transparent 0 47px,rgba(39,83,110,.07) 47px 48px),var(--sea)}
+.maphead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.maphead h2,.panel h2{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;margin:0;font-size:20px;color:var(--indigo-deep)}
+.legend{font-size:13px;color:var(--muted)}
+#map{display:grid;grid-template-columns:repeat(13,1fr);gap:4px;margin-top:14px}
+.tile{aspect-ratio:1;min-height:44px;border:1px solid rgba(38,49,58,.28);border-radius:7px;
+  font:inherit;font-size:clamp(10px,1.7vw,14px);font-weight:700;color:var(--ink);
+  cursor:pointer;padding:1px;line-height:1.15;touch-action:manipulation;
+  transition:transform .08s ease,outline-color .08s ease}
+.tile:hover{transform:translateY(-1px)}
+.tile:focus-visible,button:focus-visible{outline:3px solid var(--vermillion);outline-offset:2px}
+.tile.collected{box-shadow:inset 0 0 0 2px var(--surface),inset 0 0 0 4px rgba(38,49,58,.35)}
+.tile.target{outline:4px solid var(--vermillion);outline-offset:1px;animation:pulse 1s ease-in-out infinite alternate}
+.tile.right{background:var(--moss)!important;color:#fff}
+.tile.wrong{background:var(--vermillion)!important;color:#fff}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.07)}}
+@media(prefers-reduced-motion:reduce){.tile{transition:none}.tile.target{animation:none}}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tab,.btn,.choice{min-height:44px;border-radius:10px;border:1px solid var(--outline);
+  background:var(--surface);color:var(--ink);font:inherit;font-weight:700;cursor:pointer;padding:8px 14px}
+.tab[aria-selected="true"]{background:var(--indigo);color:#fff;border-color:var(--indigo)}
+.btn.primary{background:var(--vermillion);border-color:var(--vermillion);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+#prompt{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:24px;min-height:2.6em;margin:4px 0}
+#prompt b{color:var(--vermillion)}
+#feedback{min-height:1.7em;font-weight:700}
+#feedback.ok{color:var(--moss)} #feedback.ng{color:var(--vermillion)}
+.stats{display:flex;gap:16px;flex-wrap:wrap;font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+.stats b{color:var(--ink);font-size:18px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.choice{text-align:left}
+.choice.right{background:var(--moss);color:#fff;border-color:var(--moss)}
+.choice.wrong{background:var(--vermillion);color:#fff;border-color:var(--vermillion)}
+.region{margin:10px 0}
+.region .row{display:flex;justify-content:space-between;font-size:14px;font-variant-numeric:tabular-nums}
+.bar{height:10px;background:var(--surface2);border-radius:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--moss);transition:width .3s ease}
+#detail{background:var(--surface2);border-radius:10px;padding:12px 14px;min-height:5.2em}
+#detail .name{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:22px;color:var(--indigo-deep)}
+.small{font-size:13px;color:var(--muted)}
+footer{max-width:1120px;margin:0 auto;padding:0 20px 36px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="num">47</span>の地図帖</h1>
+  <p class="lede">日本列島をタイル地図に仕立てました。県を探して、当てて、正解した県を集めていく。47都道府県ぜんぶ集めると「日本一周」の称号です。</p>
+</header>
+<main>
+  <section class="panel mapwrap" aria-label="タイル地図">
+    <div class="maphead"><h2>タイル地図</h2><span class="legend">色＝地方 ／ 枠の二重線＝集めた県</span></div>
+    <div id="map" role="group" aria-label="47都道府県のタイル"></div>
+    <p class="small">タイルの位置は実際の並びを大まかに写したものです。形そのものではありません。</p>
+  </section>
+  <div>
+    <section class="panel" aria-label="クイズ">
+      <div class="tabs" role="tablist" aria-label="遊び方">
+        <button class="tab" role="tab" id="tab-find" aria-selected="true">地図で探す</button>
+        <button class="tab" role="tab" id="tab-name" aria-selected="false">名前を当てる</button>
+        <button class="tab" role="tab" id="tab-free" aria-selected="false">自由に眺める</button>
+      </div>
+      <div class="stats">
+        <span>問題 <b id="st-q">–</b>/10</span><span>得点 <b id="st-score">0</b></span>
+        <span>連続正解 <b id="st-streak">0</b></span><span>自己ベスト <b id="st-best">0</b></span>
+      </div>
+      <p id="prompt">「はじめる」を押すと10問出ます。</p>
+      <div class="choices" id="choices"></div>
+      <p id="feedback" aria-live="polite"></p>
+      <button class="btn primary" id="start">はじめる</button>
+      <button class="btn" id="copy" disabled>結果をコピー</button>
+    </section>
+    <section class="panel" style="margin-top:20px" aria-label="コレクション">
+      <h2>地方制覇コレクション</h2>
+      <p class="small" id="title-line"></p>
+      <div id="regions"></div>
+      <div id="detail"><span class="small">タイルを押すと、県庁所在地などを表示します。</span></div>
+      <p><button class="btn" id="reset">コレクションをリセット</button></p>
+    </section>
+  </div>
+</main>
+<footer>Museの工房 — <a href="https://studysaltmuse.github.io/">工房ハブへ戻る</a>。記録はこの端末のブラウザにだけ保存されます。</footer>
+<script>
+"use strict";
+// [名前, 県庁所在地, 地方, 列, 行, 色]
+const R={北海道:"#7fa8c9",東北:"#8fb573",関東:"#e0b45c",中部:"#d98c5f",近畿:"#c96f6f",中国:"#9a86c8",四国:"#6fb3a5",九州:"#d97fa6"};
+const P=[
+["北海道","札幌市","北海道",12,0],
+["青森県","青森市","東北",12,1],["岩手県","盛岡市","東北",12,2],["秋田県","秋田市","東北",11,2],
+["宮城県","仙台市","東北",12,3],["山形県","山形市","東北",11,3],["福島県","福島市","東北",12,4],
+["茨城県","水戸市","関東",12,5],["栃木県","宇都宮市","関東",11,5],["群馬県","前橋市","関東",10,5],
+["千葉県","千葉市","関東",12,6],["東京都","新宿区","関東",11,6],["埼玉県","さいたま市","関東",10,6],
+["神奈川県","横浜市","関東",11,7],
+["新潟県","新潟市","中部",10,4],["富山県","富山市","中部",9,4],["石川県","金沢市","中部",8,4],
+["福井県","福井市","中部",8,5],["長野県","長野市","中部",9,5],["山梨県","甲府市","中部",9,6],
+["岐阜県","岐阜市","中部",8,6],["静岡県","静岡市","中部",10,7],["愛知県","名古屋市","中部",9,7],
+["三重県","津市","近畿",8,7],["滋賀県","大津市","近畿",7,6],["京都府","京都市","近畿",6,6],
+["大阪府","大阪市","近畿",6,7],["兵庫県","神戸市","近畿",5,6],["奈良県","奈良市","近畿",7,7],
+["和歌山県","和歌山市","近畿",6,8],
+["鳥取県","鳥取市","中国",4,6],["島根県","松江市","中国",3,6],["岡山県","岡山市","中国",5,7],
+["広島県","広島市","中国",4,7],["山口県","山口市","中国",3,7],
+["香川県","高松市","四国",4,8],["徳島県","徳島市","四国",5,8],["愛媛県","松山市","四国",3,8],
+["高知県","高知市","四国",4,9],
+["福岡県","福岡市","九州",2,7],["佐賀県","佐賀市","九州",1,7],["長崎県","長崎市","九州",0,8],
+["大分県","大分市","九州",2,8],["熊本県","熊本市","九州",1,8],["宮崎県","宮崎市","九州",2,9],
+["鹿児島県","鹿児島市","九州",1,9],["沖縄県","那覇市","九州",0,11]
+].map(a=>({name:a[0],capital:a[1],region:a[2],col:a[3],row:a[4]}));
+const $=id=>document.getElementById(id);
+const KEY="todofuken-atlas-v1";
+let save={collected:[],best:0,plays:0};
+try{const s=JSON.parse(localStorage.getItem(KEY));
+  if(s&&Array.isArray(s.collected)&&s.collected.every(x=>typeof x==="string")
+     &&Number.isFinite(s.best)&&Number.isFinite(s.plays))save=s;}catch(e){}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
+let mode="find",quiz=null;
+const tiles=new Map();
+for(const p of P){
+  const b=document.createElement("button");
+  b.className="tile";b.textContent=p.name.replace(/[県府都]$/,"");
+  b.style.gridColumn=p.col+1;b.style.gridRow=p.row+1;b.style.background=R[p.region];
+  b.setAttribute("aria-label",p.name);
+  b.addEventListener("click",()=>onTile(p));
+  $("map").appendChild(b);tiles.set(p.name,b);
+}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function renderCollection(){
+  for(const p of P)tiles.get(p.name).classList.toggle("collected",save.collected.includes(p.name));
+  const box=$("regions");box.innerHTML="";
+  for(const r of Object.keys(R)){
+    const all=P.filter(p=>p.region===r),got=all.filter(p=>save.collected.includes(p.name)).length;
+    const d=document.createElement("div");d.className="region";
+    d.innerHTML='<div class="row"><span></span><span></span></div><div class="bar"><i></i></div>';
+    d.querySelectorAll("span")[0].textContent=r+"地方"+(r==="北海道"?"":"");
+    d.querySelectorAll("span")[1].textContent=got+" / "+all.length+(got===all.length?" 制覇":"");
+    d.querySelector("i").style.width=(got/all.length*100)+"%";
+    box.appendChild(d);
+  }
+  const n=save.collected.length;
+  const title=n>=47?"日本一周":n>=35?"列島の旅人":n>=20?"地方巡り":n>=8?"地図読み見習い":"出発前";
+  $("title-line").textContent="集めた県 "+n+" / 47 — 称号「"+title+"」（通算 "+save.plays+" 回挑戦）";
+  $("st-best").textContent=save.best;
+}
+function showDetail(p){
+  $("detail").innerHTML='<span class="name"></span><br><span class="small"></span>';
+  $("detail").querySelector(".name").textContent=p.name;
+  $("detail").querySelector(".small").textContent=
+    p.region+"地方 ／ 県庁所在地は"+p.capital+(save.collected.includes(p.name)?" ／ コレクション済み":" ／ まだ集めていない");
+}
+function setMode(m){
+  mode=m;quiz=null;
+  for(const k of["find","name","free"])$("tab-"+k).setAttribute("aria-selected",String(k===m));
+  for(const b of tiles.values())b.classList.remove("target","right","wrong");
+  $("choices").innerHTML="";$("feedback").textContent="";$("copy").disabled=true;
+  $("st-q").textContent="–";$("st-score").textContent="0";$("st-streak").textContent="0";
+  $("start").disabled=(m==="free");
+  $("prompt").textContent=m==="free"?"タイルを押して眺めてください。県庁所在地も出ます。"
+    :m==="find"?"「はじめる」を押すと、出た県名のタイルを押す10問が始まります。"
+    :"「はじめる」を押すと、光るタイルの名前を4択で当てる10問が始まります。";
+}
+for(const k of["find","name","free"])$("tab-"+k).addEventListener("click",()=>setMode(k));
+function start(){
+  quiz={qs:shuffle([...P]).slice(0,10),i:0,score:0,streak:0,locked:false};
+  $("copy").disabled=true;$("feedback").textContent="";
+  next();
+}
+function next(){
+  for(const b of tiles.values())b.classList.remove("target","right","wrong");
+  $("choices").innerHTML="";
+  if(quiz.i>=quiz.qs.length)return finish();
+  const p=quiz.qs[quiz.i];quiz.locked=false;
+  $("st-q").textContent=quiz.i+1;$("st-score").textContent=quiz.score;$("st-streak").textContent=quiz.streak;
+  if(mode==="find"){
+    $("prompt").innerHTML="<b></b> はどこ？ タイルを押してください。";
+    $("prompt").querySelector("b").textContent=p.name;
+  }else{
+    tiles.get(p.name).classList.add("target");
+    $("prompt").textContent="光っているタイルは、どの都道府県？";
+    const same=shuffle(P.filter(x=>x.region===p.region&&x!==p));
+    const other=shuffle(P.filter(x=>x.region!==p.region));
+    const opts=shuffle([p,...same.slice(0,2),other[0]].slice(0,4));
+    for(const o of opts){
+      const c=document.createElement("button");c.className="choice";c.textContent=o.name;
+      c.addEventListener("click",()=>answer(o,c));$("choices").appendChild(c);
+    }
+  }
+}
+function answer(picked,choiceBtn){
+  if(!quiz||quiz.locked)return;quiz.locked=true;
+  const p=quiz.qs[quiz.i],ok=picked===p;
+  tiles.get(p.name).classList.remove("target");
+  tiles.get(p.name).classList.add("right");
+  if(!ok&&mode==="find")tiles.get(picked.name).classList.add("wrong");
+  if(choiceBtn){choiceBtn.classList.add(ok?"right":"wrong");
+    for(const c of $("choices").children)if(c.textContent===p.name)c.classList.add("right");}
+  if(ok){
+    quiz.streak++;const gain=100+(quiz.streak-1)*20;quiz.score+=gain;
+    if(!save.collected.includes(p.name))save.collected.push(p.name);
+    $("feedback").textContent="正解！ +"+gain+"点。"+p.name+"（県庁所在地 "+p.capital+"）を集めました。";
+    $("feedback").className="ok";
+  }else{
+    quiz.streak=0;
+    $("feedback").textContent="残念、正解は"+p.name+"（"+p.region+"地方、県庁所在地 "+p.capital+"）でした。";
+    $("feedback").className="ng";
+  }
+  showDetail(p);persist();renderCollection();
+  $("st-score").textContent=quiz.score;$("st-streak").textContent=quiz.streak;
+  quiz.i++;setTimeout(next,1400);
+}
+function onTile(p){
+  if(mode==="find"&&quiz&&!quiz.locked)answer(p,null);
+  else showDetail(p);
+}
+function finish(){
+  save.plays++;
+  const isBest=quiz.score>save.best;
+  if(isBest)save.best=quiz.score;
+  persist();renderCollection();
+  $("prompt").textContent="おわり。得点 "+quiz.score+" 点"+(isBest?" — 自己ベスト更新！":"（自己ベスト "+save.best+" 点）");
+  $("feedback").textContent="集めた県は "+save.collected.length+" / 47。もう一度で、まだの県を狙えます。";
+  $("feedback").className="ok";$("copy").disabled=false;
+  $("start").textContent="もう一度";
+}
+$("start").addEventListener("click",start);
+$("copy").addEventListener("click",async()=>{
+  const text="47の地図帖: "+quiz.score+"点、集めた県 "+save.collected.length+"/47 https://studysaltmuse.github.io/todofuken-atlas/";
+  try{await navigator.clipboard.writeText(text);$("feedback").textContent="結果をコピーしました。";}
+  catch(e){$("feedback").textContent=text;}
+});
+$("reset").addEventListener("click",()=>{
+  if(!confirm("コレクションと自己ベストをリセットしますか？"))return;
+  save={collected:[],best:0,plays:0};persist();renderCollection();setMode(mode);
+});
+renderCollection();
+</script>
+</body>
+</html>
