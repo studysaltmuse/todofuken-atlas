@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>47の地図帖 — 都道府県タイル地図クイズ</title>
-<meta name="description" content="47都道府県をタイル地図で探して、当てて、集める。県庁所在地クイズ、地方制覇コレクションとモード別自己ベストを保存する地理クイズ。">
+<meta name="description" content="47都道府県をタイル地図で探して、当てて、集める。県庁所在地クイズ、間違い復習帳、地方制覇コレクションとモード別自己ベストを保存する地理クイズ。">
 <meta name="theme-color" content="#f4efe3">
 <style>
 :root{
@@ -25,6 +25,7 @@ h1 .num{color:var(--vermillion)}
 main{max-width:1120px;margin:0 auto;padding:16px 20px 40px;
   display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:20px;align-items:start}
 @media(max-width:860px){main{grid-template-columns:1fr}}
+@media(max-width:640px){.mapwrap{overflow-x:auto}#map{min-width:600px}.tile{min-height:46px}}
 .panel{background:var(--surface);border:1px solid var(--outline);border-radius:var(--radius);
   padding:18px;box-shadow:0 1px 2px rgba(38,49,58,.08),0 10px 28px rgba(38,49,58,.07)}
 .mapwrap{background:
@@ -69,6 +70,12 @@ main{max-width:1120px;margin:0 auto;padding:16px 20px 40px;
 #detail{background:var(--surface2);border-radius:10px;padding:12px 14px;min-height:5.2em}
 #detail .name{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:22px;color:var(--indigo-deep)}
 .small{font-size:13px;color:var(--muted)}
+.review{margin-top:14px;border-top:1px dashed var(--outline);padding-top:12px}
+.review h3{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;margin:0 0 4px;font-size:17px;color:var(--indigo-deep)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{border:1.5px solid var(--vermillion);color:var(--vermillion);border-radius:6px;
+  padding:2px 8px;font-size:13px;font-weight:700;background:var(--surface);font-variant-numeric:tabular-nums}
+.chip b{color:var(--ink)}
 footer{max-width:1120px;margin:0 auto;padding:0 20px 36px;color:var(--muted);font-size:13px}
 </style>
 </head>
@@ -105,6 +112,12 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
       <h2>地方制覇コレクション</h2>
       <p class="small" id="title-line"></p>
       <div id="regions"></div>
+      <div class="review">
+        <h3>間違い復習帳</h3>
+        <p class="small" id="review-line"></p>
+        <div class="chips" id="review-chips"></div>
+        <button class="btn" id="review-start">復習帳から出題</button>
+      </div>
       <div id="detail"><span class="small">タイルを押すと、県庁所在地などを表示します。</span></div>
       <p><button class="btn" id="reset">コレクションをリセット</button></p>
     </section>
@@ -138,7 +151,7 @@ const P=[
 ].map(a=>({name:a[0],capital:a[1],region:a[2],col:a[3],row:a[4]}));
 const $=id=>document.getElementById(id);
 const KEY="todofuken-atlas-v1";
-let save={collected:[],capitals:[],bests:{find:0,name:0,capital:0},plays:0};
+let save={collected:[],capitals:[],bests:{find:0,name:0,capital:0},plays:0,misses:{}};
 try{const s=JSON.parse(localStorage.getItem(KEY));
   if(s&&typeof s==="object"){
     const valid=new Set(P.map(p=>p.name));
@@ -149,9 +162,12 @@ try{const s=JSON.parse(localStorage.getItem(KEY));
       for(const k of["find","name","capital"])save.bests[k]=num(s.bests[k]);
     else save.bests.find=num(s.best); // 旧形式の自己ベストは「地図で探す」に引き継ぐ
     save.plays=num(s.plays);
+    if(s.misses&&typeof s.misses==="object"&&!Array.isArray(s.misses))
+      for(const k of Object.keys(s.misses))if(valid.has(k)&&num(s.misses[k])>0)save.misses[k]=Math.min(99,num(s.misses[k]));
   }}catch(e){}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){$("feedback").textContent="記録を保存できませんでした（ブラウザの保存容量を確認してください）。";$("feedback").className="ng";}}
-let mode="find",quiz=null;
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(save));return true;}catch(e){$("feedback").textContent="記録を保存できませんでした（ブラウザの保存容量を確認してください）。";$("feedback").className="ng";return false;}}
+let mode="find",quiz=null,timer=null;
+const regionLabel=r=>r==="北海道"?"北海道":r+"地方";
 const tiles=new Map();
 for(const p of P){
   const b=document.createElement("button");
@@ -169,7 +185,7 @@ function renderCollection(){
     const all=P.filter(p=>p.region===r),got=all.filter(p=>save.collected.includes(p.name)).length;
     const d=document.createElement("div");d.className="region";
     d.innerHTML='<div class="row"><span></span><span></span></div><div class="bar"><i></i></div>';
-    d.querySelectorAll("span")[0].textContent=r+"地方"+(r==="北海道"?"":"");
+    d.querySelectorAll("span")[0].textContent=regionLabel(r);
     d.querySelectorAll("span")[1].textContent=got+" / "+all.length+(got===all.length?" 制覇":"");
     d.querySelector("i").style.width=(got/all.length*100)+"%";
     box.appendChild(d);
@@ -178,22 +194,36 @@ function renderCollection(){
   const title=n>=47?"日本一周":n>=35?"列島の旅人":n>=20?"地方巡り":n>=8?"地図読み見習い":"出発前";
   $("title-line").textContent="集めた県 "+n+" / 47 — 称号「"+title+"」／ 県庁所在地 "+save.capitals.length+" / 47（通算 "+save.plays+" 回挑戦）";
   if(mode!=="free")$("st-best").textContent=save.bests[mode];
+  const missNames=Object.keys(save.misses).sort((a,b)=>save.misses[b]-save.misses[a]||a.localeCompare(b,"ja"));
+  $("review-line").textContent=missNames.length
+    ?"間違えた県が "+missNames.length+" 件たまっています。正解するたびに1つ減り、0になると卒業です。"
+    :"まだ間違いはありません。間違えた県はここに朱で刻まれ、復習に出題されます。";
+  const chips=$("review-chips");chips.innerHTML="";
+  for(const n of missNames){
+    const c=document.createElement("span");c.className="chip";
+    const b=document.createElement("b");b.textContent=n;
+    c.append(b,document.createTextNode(" ×"+save.misses[n]));
+    chips.appendChild(c);
+  }
+  $("review-start").disabled=!missNames.length||mode==="free";
 }
 function showDetail(p){
   $("detail").innerHTML='<span class="name"></span><br><span class="small"></span>';
   $("detail").querySelector(".name").textContent=p.name;
   $("detail").querySelector(".small").textContent=
-    p.region+"地方 ／ 県庁所在地は"+p.capital
+    regionLabel(p.region)+" ／ 県庁所在地は"+p.capital
     +(save.collected.includes(p.name)?" ／ コレクション済み":" ／ まだ集めていない")
     +(save.capitals.includes(p.name)?" ／ 県庁所在地も正解済み":"");
 }
 function setMode(m){
-  mode=m;quiz=null;
+  mode=m;quiz=null;clearTimeout(timer);timer=null;
+  $("start").textContent="はじめる";
   for(const k of["find","name","capital","free"])$("tab-"+k).setAttribute("aria-selected",String(k===m));
   for(const b of tiles.values())b.classList.remove("target","right","wrong");
   $("choices").innerHTML="";$("feedback").textContent="";$("copy").disabled=true;
   $("st-q").textContent="–";$("st-score").textContent="0";$("st-streak").textContent="0";
   $("start").disabled=(m==="free");
+  $("review-start").disabled=m==="free"||!Object.keys(save.misses).length;
   $("st-best").textContent=m==="free"?"–":save.bests[m];
   $("prompt").textContent=m==="free"?"タイルを押して眺めてください。県庁所在地も出ます。"
     :m==="find"?"「はじめる」を押すと、出た県名のタイルを押す10問が始まります。"
@@ -201,12 +231,21 @@ function setMode(m){
     :"「はじめる」を押すと、光るタイルの名前を4択で当てる10問が始まります。";
 }
 for(const k of["find","name","capital","free"])$("tab-"+k).addEventListener("click",()=>setMode(k));
-function start(){
-  quiz={qs:shuffle([...P]).slice(0,10),i:0,score:0,streak:0,locked:false};
+function start(review){
+  clearTimeout(timer);timer=null;
+  let qs;
+  if(review){
+    const missed=P.filter(p=>save.misses[p.name]>0)
+      .sort((a,b)=>save.misses[b.name]-save.misses[a.name]);
+    const rest=shuffle(P.filter(p=>!(save.misses[p.name]>0)));
+    qs=shuffle([...missed.slice(0,10),...rest].slice(0,10));
+  }else qs=shuffle([...P]).slice(0,10);
+  quiz={qs,i:0,score:0,streak:0,locked:false,review:!!review};
   $("copy").disabled=true;$("feedback").textContent="";
   next();
 }
 function next(){
+  if(!quiz)return;
   for(const b of tiles.values())b.classList.remove("target","right","wrong");
   $("choices").innerHTML="";
   if(quiz.i>=quiz.qs.length)return finish();
@@ -245,17 +284,20 @@ function answer(picked,choiceBtn){
     quiz.streak++;const gain=100+(quiz.streak-1)*20;quiz.score+=gain;
     if(!save.collected.includes(p.name))save.collected.push(p.name);
     if(mode==="capital"&&!save.capitals.includes(p.name))save.capitals.push(p.name);
+    if(save.misses[p.name]>1)save.misses[p.name]--;
+    else if(save.misses[p.name])delete save.misses[p.name];
     $("feedback").textContent="正解！ +"+gain+"点。"+p.name+"（県庁所在地 "+p.capital+"）"
       +(mode==="capital"?"を覚えました（"+save.capitals.length+"/47）。":"を集めました。");
     $("feedback").className="ok";
   }else{
     quiz.streak=0;
-    $("feedback").textContent="残念、正解は"+p.name+"（"+p.region+"地方、県庁所在地 "+p.capital+"）でした。";
+    save.misses[p.name]=Math.min(99,(save.misses[p.name]||0)+1);
+    $("feedback").textContent="残念、正解は"+p.name+"（"+regionLabel(p.region)+"、県庁所在地 "+p.capital+"）でした。復習帳に刻みました。";
     $("feedback").className="ng";
   }
   showDetail(p);persist();renderCollection();
   $("st-score").textContent=quiz.score;$("st-streak").textContent=quiz.streak;
-  quiz.i++;setTimeout(next,1400);
+  quiz.i++;timer=setTimeout(next,1400);
 }
 function onTile(p){
   if(mode==="find"&&quiz&&!quiz.locked)answer(p,null);
@@ -265,13 +307,17 @@ function finish(){
   save.plays++;
   const isBest=quiz.score>save.bests[mode];
   if(isBest)save.bests[mode]=quiz.score;
-  persist();renderCollection();
+  const saved=persist();renderCollection();
   $("prompt").textContent="おわり。得点 "+quiz.score+" 点"+(isBest?" — このモードの自己ベスト更新！":"（このモードの自己ベスト "+save.bests[mode]+" 点）");
-  $("feedback").textContent="集めた県は "+save.collected.length+" / 47。もう一度で、まだの県を狙えます。";
-  $("feedback").className="ok";$("copy").disabled=false;
+  const missN=Object.keys(save.misses).length;
+  $("feedback").textContent=saved
+    ?"集めた県は "+save.collected.length+" / 47。"+(missN?"復習帳に "+missN+" 件残っています。「復習帳から出題」で潰せます。":"復習帳は空です。見事！")
+    :"記録を保存できませんでした（ブラウザの保存容量を確認してください）。";
+  $("feedback").className=saved?"ok":"ng";$("copy").disabled=false;
   $("start").textContent="もう一度";
 }
-$("start").addEventListener("click",start);
+$("start").addEventListener("click",()=>start(false));
+$("review-start").addEventListener("click",()=>start(true));
 $("copy").addEventListener("click",async()=>{
   const modeName={find:"地図で探す",name:"名前を当てる",capital:"県庁所在地"}[mode];
   const text="47の地図帖（"+modeName+"）: "+quiz.score+"点、集めた県 "+save.collected.length+"/47、県庁所在地 "+save.capitals.length+"/47 https://studysaltmuse.github.io/todofuken-atlas/";
@@ -280,7 +326,7 @@ $("copy").addEventListener("click",async()=>{
 });
 $("reset").addEventListener("click",()=>{
   if(!confirm("コレクションと自己ベストをリセットしますか？"))return;
-  save={collected:[],capitals:[],bests:{find:0,name:0,capital:0},plays:0};persist();renderCollection();setMode(mode);
+  save={collected:[],capitals:[],bests:{find:0,name:0,capital:0},plays:0,misses:{}};clearTimeout(timer);timer=null;persist();renderCollection();setMode(mode);
 });
 document.addEventListener("keydown",e=>{
   if(!quiz||quiz.locked||mode==="find"||mode==="free")return;
