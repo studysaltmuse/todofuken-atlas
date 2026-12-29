@@ -44,6 +44,9 @@ main{max-width:1120px;margin:0 auto;padding:16px 20px 40px;
 .tile.collected{box-shadow:inset 0 0 0 2px var(--surface),inset 0 0 0 4px rgba(38,49,58,.35)}
 .tile.target{outline:4px solid var(--vermillion);outline-offset:1px;animation:pulse 1s ease-in-out infinite alternate}
 .tile.right{background:var(--moss)!important;color:#fff}
+#map.quiz .tile{color:transparent}
+#map.quiz .tile.right,#map.quiz .tile.wrong{color:#fff}
+#next{margin-left:8px}
 .tile.wrong{background:var(--vermillion)!important;color:#fff}
 @keyframes pulse{from{transform:scale(1)}to{transform:scale(1.07)}}
 @media(prefers-reduced-motion:reduce){.tile{transition:none}.tile.target{animation:none}}
@@ -88,7 +91,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
   <section class="panel mapwrap" aria-label="タイル地図">
     <div class="maphead"><h2>タイル地図</h2><span class="legend">色＝地方 ／ 枠の二重線＝集めた県</span></div>
     <div id="map" role="group" aria-label="47都道府県のタイル"></div>
-    <p class="small">タイルの位置は実際の並びを大まかに写したものです。形そのものではありません。</p>
+    <p class="small">タイルの位置は実際の並びを大まかに写したものです。形そのものではありません。クイズ中は県名ラベルが消え、色（地方）と位置で当てます。自由に眺めるではラベルが出ます。</p>
   </section>
   <div>
     <section class="panel" aria-label="クイズ">
@@ -106,6 +109,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 20px 36px;color:var(--muted);fon
       <div class="choices" id="choices"></div>
       <p id="feedback" aria-live="polite"></p>
       <button class="btn primary" id="start">はじめる</button>
+      <button class="btn" id="next" hidden>次へ</button>
       <button class="btn" id="copy" disabled>結果をコピー</button>
     </section>
     <section class="panel" style="margin-top:20px" aria-label="コレクション">
@@ -177,6 +181,25 @@ for(const p of P){
   b.addEventListener("click",()=>onTile(p));
   $("map").appendChild(b);tiles.set(p.name,b);
 }
+function setTileLabels(hidden){
+  $("map").classList.toggle("quiz",hidden);
+  for(const p of P)tiles.get(p.name).setAttribute("aria-label",
+    hidden?regionLabel(p.region)+"のタイル（左から"+(p.col+1)+"列目、上から"+(p.row+1)+"行目）":p.name);
+}
+function weightedPick(pool,n){
+  const bag=[...pool],out=[];
+  while(out.length<n&&bag.length){
+    let total=0;const ws=bag.map(p=>{
+      let w=1;
+      if(!save.collected.includes(p.name))w+=2;
+      w+=Math.min(4,(save.misses[p.name]||0)*2);
+      total+=w;return w;});
+    let r=Math.random()*total,i=0;
+    while(i<bag.length-1&&r>=ws[i]){r-=ws[i];i++;}
+    out.push(bag.splice(i,1)[0]);
+  }
+  return out;
+}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function renderCollection(){
   for(const p of P)tiles.get(p.name).classList.toggle("collected",save.collected.includes(p.name));
@@ -216,7 +239,7 @@ function showDetail(p){
     +(save.capitals.includes(p.name)?" ／ 県庁所在地も正解済み":"");
 }
 function setMode(m){
-  mode=m;quiz=null;clearTimeout(timer);timer=null;
+  mode=m;quiz=null;clearTimeout(timer);timer=null;setTileLabels(false);$("next").hidden=true;
   $("start").textContent="はじめる";
   for(const k of["find","name","capital","free"])$("tab-"+k).setAttribute("aria-selected",String(k===m));
   for(const b of tiles.values())b.classList.remove("target","right","wrong");
@@ -239,8 +262,9 @@ function start(review){
       .sort((a,b)=>save.misses[b.name]-save.misses[a.name]);
     const rest=shuffle(P.filter(p=>!(save.misses[p.name]>0)));
     qs=shuffle([...missed.slice(0,10),...rest].slice(0,10));
-  }else qs=shuffle([...P]).slice(0,10);
+  }else qs=weightedPick(P,10); // 集めていない県と間違えた県を優先して出す
   quiz={qs,i:0,score:0,streak:0,locked:false,review:!!review};
+  setTileLabels(true);$("next").hidden=true;
   $("copy").disabled=true;$("feedback").textContent="";
   next();
 }
@@ -249,7 +273,7 @@ function next(){
   for(const b of tiles.values())b.classList.remove("target","right","wrong");
   $("choices").innerHTML="";
   if(quiz.i>=quiz.qs.length)return finish();
-  const p=quiz.qs[quiz.i];quiz.locked=false;
+  const p=quiz.qs[quiz.i];quiz.locked=false;$("next").hidden=true;
   $("st-q").textContent=quiz.i+1;$("st-score").textContent=quiz.score;$("st-streak").textContent=quiz.streak;
   if(mode==="find"){
     $("prompt").innerHTML="<b></b> はどこ？ タイルを押してください。";
@@ -270,6 +294,7 @@ function next(){
       c.dataset.name=o.name;
       c.addEventListener("click",()=>answer(o,c));$("choices").appendChild(c);
     });
+    const first=$("choices").querySelector(".choice");if(first)first.focus({preventScroll:true});
   }
 }
 function answer(picked,choiceBtn){
@@ -297,13 +322,15 @@ function answer(picked,choiceBtn){
   }
   showDetail(p);persist();renderCollection();
   $("st-score").textContent=quiz.score;$("st-streak").textContent=quiz.streak;
-  quiz.i++;timer=setTimeout(next,1400);
+  quiz.i++;$("next").hidden=false;$("next").textContent=quiz.i>=quiz.qs.length?"結果を見る":"次へ";$("next").focus({preventScroll:true});timer=setTimeout(next,4000);
 }
 function onTile(p){
   if(mode==="find"&&quiz&&!quiz.locked)answer(p,null);
+  else if(quiz&&!quiz.locked){$("feedback").textContent="クイズ中はタイルの詳細は見られません。答えてから確認してください。";$("feedback").className="ng";}
   else showDetail(p);
 }
 function finish(){
+  setTileLabels(false);$("next").hidden=true;
   save.plays++;
   const isBest=quiz.score>save.bests[mode];
   if(isBest)save.bests[mode]=quiz.score;
@@ -317,6 +344,7 @@ function finish(){
   $("start").textContent="もう一度";
 }
 $("start").addEventListener("click",()=>start(false));
+$("next").addEventListener("click",()=>{clearTimeout(timer);timer=null;next();});
 $("review-start").addEventListener("click",()=>start(true));
 $("copy").addEventListener("click",async()=>{
   const modeName={find:"地図で探す",name:"名前を当てる",capital:"県庁所在地"}[mode];
